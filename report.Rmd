@@ -1,0 +1,79 @@
+---
+title: "RNA-seq da habênula sob estresse crônico por contenção (GSE330109)"
+output:
+  github_document:
+    toc: true
+    html_preview: false
+---
+
+```{r setup, include=FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE, fig.path = "figures/report_")
+library(knitr)
+res  <- read.csv("results/de_CRS_vs_BT_annotated.csv")
+gsea <- read.csv("results/gsea_GO_BP.csv")
+meta <- read.csv("data/metadata.csv", row.names = 1)
+sig  <- res[!is.na(res$padj) & res$padj < 0.05, ]
+```
+
+**Pergunta.** O estresse crônico por contenção (CRS) altera a expressão gênica na habênula de camundongos em relação a controles que passaram pelo mesmo manuseio e teste comportamental, e quais processos biológicos são afetados?
+
+**Achado principal.** Entre os genes induzidos pelo CRS estão alvos do receptor de glicocorticoide (*Fkbp5*, *Sgk1*, *Ddit4*, *Nfkbia*), e o GSEA aponta aumento de tradução mitocondrial e fosforilação oxidativa. O efeito por gene é pequeno. O grupo naïve se separa dos demais (provável efeito de manuseio ou lote) e foi excluído da comparação.
+
+## Dados e desenho
+
+Dados públicos do GEO ([GSE330109](https://www.ncbi.nlm.nih.gov/geo/query/acc.cgi?acc=GSE330109)): 27 amostras de habênula de camundongos C57BL/6N, machos e fêmeas.
+
+```{r design}
+kable(as.data.frame(table(grupo = meta$group, sexo = meta$sex)), col.names = c("Grupo", "Sexo", "n"))
+```
+
+## 1. Controle de qualidade e PCA
+
+![PCA](figures/01_pca.png)
+
+O PC1 explica 59,7% da variância e separa as amostras **naïve** de todas as outras. Isso sugere manuseio, teste comportamental ou lote, e não estresse. Por isso a comparação é **CRS vs controle testado (BT)**. Comparar CRS com naïve geraria milhares de falsos positivos.
+
+![Tamanho de biblioteca e correlação](figures/02_qc_libsize_corr.png)
+
+## 2. Expressão diferencial (PyDESeq2, `~ sex + group`)
+
+```{r de-summary}
+cat(sprintf("Genes testados: %d | padj < 0,05: %d (%d up, %d down) | padj < 0,1: %d\n",
+            sum(!is.na(res$padj)), nrow(sig), sum(sig$log2FoldChange > 0), sum(sig$log2FoldChange < 0),
+            sum(res$padj < 0.1, na.rm = TRUE)))
+```
+
+![Volcano](figures/03_volcano.png)
+
+```{r de-table}
+top <- head(sig[order(sig$padj), c("symbol", "log2FoldChange", "padj")], 15)
+kable(top, digits = c(0, 2, 4), row.names = FALSE, col.names = c("Gene", "log2FC (CRS/BT)", "padj"))
+```
+
+![Heatmap dos 30 genes mais significativos](figures/04_heatmap_top30.png)
+
+## 3. Enriquecimento funcional (GSEA, GO Biological Process)
+
+```{r gsea-table}
+g <- head(gsea[order(gsea$p.adjust), c("Description", "NES", "p.adjust")], 12)
+kable(g, digits = c(0, 2, 8), row.names = FALSE, col.names = c("Termo GO", "NES", "padj"))
+```
+
+![GSEA](figures/05_gsea_go_bp.png)
+
+Os termos mais fortes estão aumentados no CRS: tradução mitocondrial, fosforilação oxidativa e síntese de ATP, biogênese de ribossomos e tradução sináptica. A análise por sobre-representação (ORA) com padj < 0,1 não achou termos, o que é esperado com poucos genes significativos. Por isso o GSEA é o método principal.
+
+## Limitações
+
+- Poucos genes significativos e efeitos pequenos (n = 8 vs 10): o enriquecimento é exploratório.
+- Interação sexo × estresse não testada.
+- Lote não está depositado. O confundidor foi tratado excluindo o grupo naïve, o que não prova que seja lote.
+- KEGG não foi feito.
+
+## Reprodutibilidade
+
+```{r session}
+cat(R.version.string, "\n")
+pk <- c("clusterProfiler", "org.Mm.eg.db", "GO.db", "ggplot2", "ggrepel", "pheatmap", "knitr", "rmarkdown")
+for (p in pk) cat(p, as.character(packageVersion(p)), "\n")
+```
